@@ -96,7 +96,7 @@ flowchart TD
 ### 2b. Tradeoffs
 
 - **Deleted vectors:** with HNSW's default, `hnsw-allow-replace-deleted` off (used in all runs here), HNSW's search throughput falls with the share of its graph that is deleted; SVS's stays flat. With reuse on, HNSW's throughput loss after churn drops from 22% to 6%, but its update rate halves. Overwrites aren't affected either way: they update the HNSW node in place. The SVS figures here come from an earlier build: they show its stability as deletes accumulate, not its final numbers.
-- **Compaction trigger:** a larger trigger lengthens every compaction with no throughput gain, so the smallest trigger tested (1K deletes) works best.
+- **Batch size (deletes per compaction):** above 1K, every pause grows with no throughput gain; below 1K, the pause shrinks only a little (a fixed per-pass cost), the index spends twice as long compacting, and the worst search doesn't improve. 1K deletes is the best balance measured.
 
 ![Search-only throughput as a share of the index is deleted, HNSW vs SVS LeanVec4X8](images/svs-deleted-share.png)
 
@@ -129,9 +129,31 @@ flowchart TD
 
 </details>
 
-<details><summary>Compaction trigger: details</summary>
+<details><summary>Batch size: details</summary>
 
-A sweep on FP32 and LeanVec4X8 of triggers from 1K to 16K deletes and repair turns from 16 to 256 found that larger triggers only lengthened every pause, and that 16 repairs per turn let the drains repair 90-94% of the deletes before each compaction.
+| Kind | Deletes per compaction | Compaction median / 99% / longest (ms) | Time compacting | Deletes repaired first | Worst search | Search p99 | Searches/s | Writes/s | Recall@10 start -> end |
+|---|---|---|---|---|---|---|---|---|---|
+| FP32 | 256 | 29 / 41 / 532 | 11.2% | 75% | 544 ms | 4.6 ms | 7,989 | 1,154 | 0.953 -> 0.943 |
+| FP32 | 512 | 34 / 44 / 592 | 7.1% | 87% | 597 ms | 5.4 ms | 7,174 | 1,156 | 0.947 -> 0.943 |
+| FP32 | 1K | 39 / 52 / 558 | 5.4% | 92% | 563 ms | 6.9 ms | 7,900 | 1,449 | 0.954 -> 0.940 |
+| FP32 | 4K | 128 / 153 / 616 | 4.7% | 86% | 621 ms | 7.6 ms | 7,801 | 1,515 | 0.961 -> 0.942 |
+| FP32 | 8K | 167 / 201 / 684 | 3.2% | 93% | 692 ms | 8.1 ms | 7,852 | 1,553 | 0.959 -> 0.933 |
+| FP32 | 16K | 235 / 276 / 732 | 2.2% | 97% | 739 ms | 7.4 ms | 7,863 | 1,507 | 0.961 -> 0.929 |
+| LeanVec4X8 | 256 | 25 / 34 / 172 | 11.9% | 78% | 177 ms | 3.7 ms | 13,477 | 1,415 | 0.945 -> 0.933 |
+| LeanVec4X8 | 512 | 28 / 37 / 182 | 7.2% | 88% | 185 ms | 3.1 ms | 14,964 | 1,432 | 0.946 -> 0.943 |
+| LeanVec4X8 | 1K | 34 / 44 / 191 | 4.6% | 94% | 195 ms | 3.7 ms | 14,334 | 1,411 | 0.951 -> 0.935 |
+| LeanVec4X8 | 4K | 88 / 101 / 248 | 2.9% | 93% | 257 ms | 3.0 ms | 17,191* | 1,408 | 0.939 -> 0.950 |
+| LeanVec4X8 | 8K | 128 / 141 / 281 | 2.2% | 96% | 286 ms | 2.9 ms | 17,632* | 1,416 | 0.935 -> 0.942 |
+| LeanVec4X8 | 16K | 197 / 218 / 337 | 1.7% | 98% | 341 ms | 3.0 ms | 16,699* | 1,441 | 0.922 -> 0.939 |
+
+\* At search window 50 instead of LeanVec4X8's matched-recall window of 55, so these searches/s aren't comparable with the rows above them; their compaction figures are. FP32 ran at its matched-recall window (50) throughout. 4K and above used 256 repairs per drain turn, which already gives the full 16 drains at those sizes.
+
+- **Below 1K, a fixed per-pass cost dominates:** the median pause shrinks only from 39 to 29 ms (FP32) and from 34 to 25 ms (LeanVec4X8) between 1K and 256, while passes run about 3x as often (2.8x FP32, 3.5x LeanVec4X8), so the time spent compacting roughly doubles (to 11-12%).
+- **The worst search doesn't improve below 1K** (FP32 544-597 ms, LeanVec4X8 177-195 ms): it is set by the one long pass per run.
+- **Small batches also leave more deletes unrepaired** before each compaction (75-78% repaired at 256, against 92-94% at 1K), and FP32's writes/s are about 20% lower at 256 and 512.
+- **Above 1K, every pause grows** (median 88-235 ms at 4K-16K) and the worst search with it, with throughput within a few percent.
+- **Recall:** no consistent trend with batch size; one run per point.
+- **So small batches are not a substitute for interruptible maintenance:** below 1K, each pass's fixed cost limits how short it gets.
 
 </details>
 
@@ -159,6 +181,7 @@ A sweep on FP32 and LeanVec4X8 of triggers from 1K to 16K deletes and repair tur
 
 - **Correctness:** no search returned fewer than 10 results, out of about 48 million in the four SVS runs.
 - **Recall over the run:** SVS ends at 0.935-0.961, HNSW at 0.929.
+- **Why SQ8 needs a larger search window:** its recall flattens as the window grows (0.925 at 50, 0.940 at 100, 0.946 at 160, 0.950 at 250, 0.953 at 300), so reaching 0.95 takes a window 6x larger than FP32's, and each search visits that many more candidates. At window 50 SQ8 served 14,781 searches/s at recall 0.920; at 300, 5,227 at 0.953. Likely cause: SQ8 is a single 8-bit level, so its distances keep the quantization error, while LVQ4X8 and LeanVec4X8 re-rank candidates with a second, finer level (they reach 0.95 at windows 50 and 55). Consistent with the curves; not checked in the SVS code.
 
 </details>
 
