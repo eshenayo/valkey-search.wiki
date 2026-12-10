@@ -18,4 +18,5 @@ Welcome to the valkey-search wiki!
 ## Meetings
 
 - [Valkey Search community call, 2026-12-03](Valkey-Search-Community-Call-2026-12-03)
+- [Valkey Search community call, 2026-12-10](Valkey-Search-Community-Call-2026-12-10)
 - [Valkey meeting 2026-12-10: SVS_VAMANA build approach and compaction cost](SVS-Valkey-Meeting-2026-12-10)
