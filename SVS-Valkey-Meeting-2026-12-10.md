@@ -131,6 +131,8 @@ flowchart TD
 
 <details><summary>Batch size: details</summary>
 
+![Batch size tradeoff: median pause, worst search, time compacting and writes per second, by deletes per compaction](images/svs-batch-size.png)
+
 | Kind | Deletes per compaction | Compaction median / 99% / longest (ms) | Time compacting | Deletes repaired first | Worst search | Search p99 | Searches/s | Writes/s | Recall@10 start -> end |
 |---|---|---|---|---|---|---|---|---|---|
 | FP32 | 256 | 29 / 41 / 532 | 11.2% | 75% | 544 ms | 4.6 ms | 7,989 | 1,154 | 0.953 -> 0.943 |
