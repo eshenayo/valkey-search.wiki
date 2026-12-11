@@ -96,7 +96,7 @@ flowchart TD
 ### 2b. Tradeoffs
 
 - **Deleted vectors:** with HNSW's default, `hnsw-allow-replace-deleted` off (used in all runs here), HNSW's search throughput falls with the share of its graph that is deleted; SVS's stays flat. With reuse on, HNSW's throughput loss after churn drops from 22% to 6%, but its update rate halves. Overwrites aren't affected either way: they update the HNSW node in place. The SVS figures here come from an earlier build: they show its stability as deletes accumulate, not its final numbers.
-- **Batch size (deletes per compaction):** above 1K, every pause grows with no throughput gain; below 1K, the pause shrinks only a little (a fixed per-pass cost), the index spends twice as long compacting, and the worst search doesn't improve. 1K deletes is the best balance measured.
+- **Batch size (deletes per compaction):** below 1K, the pause shrinks only a little (a fixed per-pass cost), the index spends 2-3x as long compacting, and the worst search doesn't improve. Above 1K, every pause and the worst search grow, while the compressed kinds serve 7-17% more searches/s. 1K gives the lowest worst search with close to the best throughput; larger batches trade worst case for throughput.
 
 ![Search-only throughput as a share of the index is deleted, HNSW vs SVS LeanVec4X8](images/svs-deleted-share.png)
 
@@ -131,7 +131,7 @@ flowchart TD
 
 <details><summary>Batch size: details</summary>
 
-![Batch size tradeoff: median pause, worst search, time compacting and writes per second, by deletes per compaction](images/svs-batch-size.png)
+![Batch size tradeoff for FP32, SQ8, LVQ4X8 and LeanVec4X8: median pause, worst search, time compacting, searches/s, writes/s and recall, by deletes per compaction](images/svs-batch-size.png)
 
 | Kind | Deletes per compaction | Compaction median / 99% / longest (ms) | Time compacting | Deletes repaired first | Worst search | Search p99 | Searches/s | Writes/s | Recall@10 start -> end |
 |---|---|---|---|---|---|---|---|---|---|
@@ -141,20 +141,32 @@ flowchart TD
 | FP32 | 4K | 128 / 153 / 616 | 4.7% | 86% | 621 ms | 7.6 ms | 7,801 | 1,515 | 0.961 -> 0.942 |
 | FP32 | 8K | 167 / 201 / 684 | 3.2% | 93% | 692 ms | 8.1 ms | 7,852 | 1,553 | 0.959 -> 0.933 |
 | FP32 | 16K | 235 / 276 / 732 | 2.2% | 97% | 739 ms | 7.4 ms | 7,863 | 1,507 | 0.961 -> 0.929 |
+| SQ8 | 256 | 33 / 47 / 429 | 14.4% | 73% | 434 ms | 4.8 ms | 4,978 | 1,290 | 0.953 -> 0.963 |
+| SQ8 | 512 | 36 / 51 / 428 | 9.0% | 86% | 435 ms | 4.6 ms | 5,217 | 1,356 | 0.954 -> 0.962 |
+| SQ8 | 1K | 42 / 57 / 447 | 5.7% | 92% | 451 ms | 4.6 ms | 5,227 | 1,428 | 0.953 -> 0.961 |
+| SQ8 | 4K | 141 / 162 / 531 | 4.8% | 85% | 537 ms | 4.6 ms | 5,583 | 1,457 | 0.955 -> 0.960 |
+| SQ8 | 8K | 178 / 197 / 599 | 3.2% | 92% | 609 ms | 4.6 ms | 5,643 | 1,490 | 0.954 -> 0.957 |
+| SQ8 | 16K | 243 / 264 / 626 | 2.2% | 96% | 632 ms | 4.6 ms | 5,643 | 1,497 | 0.954 -> 0.956 |
+| LVQ4X8 | 256 | 53 / 81 / 400 | 20.2% | 68% | 405 ms | 5.6 ms | 11,651 | 1,096 | 0.949 -> 0.942 |
+| LVQ4X8 | 512 | 58 / 87 / 409 | 14.5% | 80% | 416 ms | 4.5 ms | 13,041 | 1,302 | 0.947 -> 0.945 |
+| LVQ4X8 | 1K | 62 / 92 / 427 | 7.9% | 90% | 433 ms | 5.6 ms | 12,295 | 1,270 | 0.954 -> 0.940 |
+| LVQ4X8 | 4K | 342 / 415 / 732 | 11.7% | 70% | 744 ms | 4.6 ms | 13,438 | 1,450 | 0.957 -> 0.945 |
+| LVQ4X8 | 8K | 369 / 438 / 728 | 6.1% | 86% | 749 ms | 5.5 ms | 13,478 | 1,391 | 0.950 -> 0.947 |
+| LVQ4X8 | 16K | 460 / 774 / 815 | 4.5% | 92% | 825 ms | 5.0 ms | 14,100 | 1,589 | 0.951 -> 0.950 |
 | LeanVec4X8 | 256 | 25 / 34 / 172 | 11.9% | 78% | 177 ms | 3.7 ms | 13,477 | 1,415 | 0.945 -> 0.933 |
 | LeanVec4X8 | 512 | 28 / 37 / 182 | 7.2% | 88% | 185 ms | 3.1 ms | 14,964 | 1,432 | 0.946 -> 0.943 |
 | LeanVec4X8 | 1K | 34 / 44 / 191 | 4.6% | 94% | 195 ms | 3.7 ms | 14,334 | 1,411 | 0.951 -> 0.935 |
-| LeanVec4X8 | 4K | 88 / 101 / 248 | 2.9% | 93% | 257 ms | 3.0 ms | 17,191* | 1,408 | 0.939 -> 0.950 |
-| LeanVec4X8 | 8K | 128 / 141 / 281 | 2.2% | 96% | 286 ms | 2.9 ms | 17,632* | 1,416 | 0.935 -> 0.942 |
-| LeanVec4X8 | 16K | 197 / 218 / 337 | 1.7% | 98% | 341 ms | 3.0 ms | 16,699* | 1,441 | 0.922 -> 0.939 |
+| LeanVec4X8 | 4K | 85 / 98 / 241 | 2.8% | 93% | 247 ms | 3.0 ms | 16,531 | 1,384 | 0.944 -> 0.932 |
+| LeanVec4X8 | 8K | 126 / 142 / 274 | 2.2% | 96% | 277 ms | 2.9 ms | 16,812 | 1,438 | 0.946 -> 0.948 |
+| LeanVec4X8 | 16K | 192 / 208 / 340 | 1.7% | 98% | 344 ms | 2.9 ms | 16,776 | 1,424 | 0.944 -> 0.942 |
 
-\* At search window 50 instead of LeanVec4X8's matched-recall window of 55, so these searches/s aren't comparable with the rows above them; their compaction figures are. FP32 ran at its matched-recall window (50) throughout. 4K and above used 256 repairs per drain turn, which already gives the full 16 drains at those sizes.
+Every kind ran at its recall@10 = 0.95 search window (FP32 50, SQ8 300, LVQ4X8 50, LeanVec4X8 55). Repairs per drain turn: 16 up to 1K, 256 at 4K and above (which already gives the full 16 drains at those sizes). One run per row.
 
-- **Below 1K, a fixed per-pass cost dominates:** the median pause shrinks only from 39 to 29 ms (FP32) and from 34 to 25 ms (LeanVec4X8) between 1K and 256, while passes run about 3x as often (2.8x FP32, 3.5x LeanVec4X8), so the time spent compacting roughly doubles (to 11-12%).
-- **The worst search doesn't improve below 1K** (FP32 544-597 ms, LeanVec4X8 177-195 ms): it is set by the one long pass per run.
-- **Small batches also leave more deletes unrepaired** before each compaction (75-78% repaired at 256, against 92-94% at 1K), and FP32's writes/s are about 20% lower at 256 and 512.
-- **Above 1K, every pause grows** (median 88-235 ms at 4K-16K) and the worst search with it, with throughput within a few percent.
-- **Recall:** no consistent trend with batch size; one run per point.
+- **Below 1K, a fixed per-pass cost dominates:** between 1K and 256 the median pause shrinks only from 39 to 29 ms (FP32), 42 to 33 ms (SQ8), 62 to 53 ms (LVQ4X8) and 34 to 25 ms (LeanVec4X8), while passes run about 3x as often, so the time spent compacting rises to 11-20%.
+- **The worst search doesn't improve below 1K:** it is set by the one long pass per run.
+- **Small batches also cost writes** for FP32, SQ8 and LVQ4X8 (10-20% fewer at 256), and leave more deletes unrepaired before each compaction (68-78% at 256, against 90-94% at 1K).
+- **Above 1K, every pause and the worst search grow,** most for LVQ4X8 (median 342-460 ms at 4K-16K). In exchange, the compressed kinds serve more searches/s, because less of the run is spent compacting: SQ8 +7-8%, LVQ4X8 +9-15% and LeanVec4X8 +15-17% at 4K-16K against 1K. FP32's throughput is flat.
+- **Recall:** no consistent trend with batch size.
 - **So small batches are not a substitute for interruptible maintenance:** below 1K, each pass's fixed cost limits how short it gets.
 
 </details>
