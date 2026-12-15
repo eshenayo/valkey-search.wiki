@@ -71,8 +71,8 @@ flowchart LR
 | DONE | Non-mutating save, two-stage delete | merged in SVS | SVS [#470](https://github.com/intel/ScalableVectorSearch/pull/470), [#477](https://github.com/intel/ScalableVectorSearch/pull/477), [#487](https://github.com/intel/ScalableVectorSearch/pull/487) |
 | DONE | Sync with main (1.3) and DCO | pushed; the PR is mergeable and DCO passes | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | SQ8 exact re-rank | merged into the PR branch (2026-12-12) | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) |
+| DONE | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | merged into the PR branch (2026-12-15): SVS blocks use upstream's THP allocation ([#1647](https://github.com/valkey-io/valkey-search/pull/1647)) and follow `disable-thp` and `vector-chunk-huge-pages`; verified on AWS with THP `madvise`, `always` and `never` | fork [#65](https://github.com/eshenayo/valkey-search/issues/65), [#93](https://github.com/eshenayo/valkey-search/pull/93) |
 | IN PROGRESS | Update the SVS submodule to SVS main | merge into the PR branch | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
-| IN PROGRESS | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | in review: SVS blocks use upstream's THP allocation ([#1647](https://github.com/valkey-io/valkey-search/pull/1647)) and follow `vector-chunk-huge-pages` | fork [#65](https://github.com/eshenayo/valkey-search/issues/65), [#93](https://github.com/eshenayo/valkey-search/pull/93) |
 | TO DO | Behavior near `maxmemory` | defer maintenance when memory is near the limit | - |
 | TO DO | Maintenance on the existing thread pools (community ask, 2026-12-03) | no per-call threads | fork [#91](https://github.com/eshenayo/valkey-search/issues/91) |
 | TO DO | Code-size cleanup; flaky test on one CPU | dead paths, unused proto, test consolidation | fork [#86](https://github.com/eshenayo/valkey-search/issues/86) |
@@ -86,7 +86,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   A["Sync with main<br/>and DCO (done)"] --> B["CI green"]
-  B --> C["Cleanup, #65,<br/>maxmemory, #91"]
+  B --> C["Cleanup,<br/>maxmemory, #91"]
   C --> D["Update the SVS submodule<br/>to SVS main"]
   D --> E["Update PR description"]
   E --> F["Second review"]
