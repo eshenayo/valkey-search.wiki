@@ -2,7 +2,7 @@
 
 [<- Home](Home)
 
-A one-page summary for reviewers of [valkey-io/valkey-search#1577](https://github.com/valkey-io/valkey-search/pull/1577), which adds the `SVS_VAMANA` vector index. The PR description has the details; this page shows where the PR stands and what is left before merge. Status as of 2026-12-09.
+A one-page summary for reviewers of [valkey-io/valkey-search#1577](https://github.com/valkey-io/valkey-search/pull/1577), which adds the `SVS_VAMANA` vector index. The PR description has the details; this page shows where the PR stands and what is left before merge. Status as of 2026-12-15.
 
 **What the PR numbers mean** (names used on this page):
 
@@ -11,17 +11,20 @@ A one-page summary for reviewers of [valkey-io/valkey-search#1577](https://githu
 | Non-mutating save | SVS [#470](https://github.com/intel/ScalableVectorSearch/pull/470), [#477](https://github.com/intel/ScalableVectorSearch/pull/477) | Saves an index without consolidating or compacting it first | merged |
 | Two-stage delete | SVS [#487](https://github.com/intel/ScalableVectorSearch/pull/487) | Splits a delete into a quick mark and a graph-repair task run later; also refactors compaction for the concurrent index | merged |
 | Exact reverse edges | SVS [#508](https://github.com/intel/ScalableVectorSearch/pull/508) | Keeps each vector's list of incoming edges exact, so compaction no longer rebuilds them by scanning the whole graph | in review |
-| Concurrent-delete fix | SVS [#512](https://github.com/intel/ScalableVectorSearch/pull/512) | Fixes [#510](https://github.com/intel/ScalableVectorSearch/issues/510): concurrent two-stage deletes could leave an index whose searches return too few results | in review |
+| Concurrent-delete fix | SVS [#512](https://github.com/intel/ScalableVectorSearch/pull/512) | Fixes [#510](https://github.com/intel/ScalableVectorSearch/issues/510): concurrent two-stage deletes could leave an index whose searches return too few results | merged |
+| Closed-loop fix | SVS [#528](https://github.com/intel/ScalableVectorSearch/pull/528) | Fixes the remaining case of #510: rarely, only circular connections survived a consolidation, so part of the graph could be cut off from the entry point | in review |
+| Centroid entry point | SVS [#525](https://github.com/intel/ScalableVectorSearch/pull/525) | Keeps a running centroid of the live vectors, so replacing a deleted entry point no longer computes a medoid over the whole index under the exclusive lock; builds on exact reverse edges and the closed-loop fix | in review |
 | Background consolidation | fork [#77](https://github.com/eshenayo/valkey-search/pull/77) | valkey-search consolidates and compacts deleted slots in a background pass on the writer threads | merged into the PR branch |
+| SQ8 re-rank | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) | Re-scores each SQ8 KNN's top candidates with exact distances, so SQ8 reaches the same recall at a much smaller search window | merged into the PR branch |
 | SVS submodule update | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) | Moves #1577's SVS submodule from v0.5.0 to SVS main, where non-mutating save and two-stage delete are already merged | in review |
-| Background repairs | fork [#88](https://github.com/eshenayo/valkey-search/pull/88) | Runs each two-stage delete's repair task in the background, so compaction has little left to do | in review; waits on the concurrent-delete fix |
+| Background repairs | fork [#88](https://github.com/eshenayo/valkey-search/pull/88) | Runs each two-stage delete's repair task in the background, so compaction has little left to do | in review; waits on the closed-loop fix |
 
 ## What landing #1577 brings
 
 - **A third vector index** next to HNSW and FLAT: SVS's Vamana graph ([Intel Scalable Vector Search](https://github.com/intel/ScalableVectorSearch)), built from source as a git submodule and linked statically into `libsearch.so`.
 - **Open-build kinds:** `FLOAT32` / `FLOAT16` vectors, `L2` / `IP` / `COSINE`, compression `NONE`, `FP16` and `SQ8`. LVQ and LeanVec are a separate, proprietary build ([LVQ and LeanVec](SVS-LVQ-and-LeanVec)), not part of this PR.
-- **Throughput under churn, at matched recall** (recall@10 0.95): FP32 serves 1.3x HNSW's searches/s and SQ8 0.83x (it needs a much larger search window to reach 0.95); both take 1.7x its writes/s.
-- **Search p99** is below HNSW's: 4.6 ms (SQ8) and 6.9 ms (FP32), against 12.0 ms.
+- **Throughput under churn, at matched recall** (recall@10 0.95): FP32 serves 1.3x HNSW's searches/s and SQ8 2.2x (with SQ8 re-rank it reaches 0.95 at window 50, like FP32); FP32 takes 1.7x its writes/s and SQ8 1.9x.
+- **Search p99** is below HNSW's: 3.8 ms (SQ8) and 6.9 ms (FP32), against 12.0 ms.
 - **Non-mutating save** (comes with the SVS submodule update): SAVE 0.86 s, BGSAVE 0.99 s with 21 MB of copy-on-write, DEBUG RELOAD 3.32 s, on a 50K x 128-d index with about 5.2K deleted slots. Deleted slots survive the save, and the next consolidation reclaims them.
 
 ![Searches per second under churn, and server peak RSS](images/svs-1577-qps-memory.png)
@@ -29,11 +32,12 @@ A one-page summary for reviewers of [valkey-io/valkey-search#1577](https://githu
 ![Worst search and search p99 under churn](images/svs-1577-latency.png)
 
 **Known gaps** (stated in the PR, not hidden by the charts):
-- **Worst search:** 451 ms (SQ8) and 563 ms (FP32), against 114 ms for HNSW. Compaction blocks the index while it runs; its median is 39-42 ms, and the worst search tracks the one long pass per run. Compaction runs for every compression kind (`NONE`, `FP16`, `SQ8`); the SQ8 conversion at `TRAINING_THRESHOLD` is a separate, one-time pause. Details: [2026-12-10 meeting page](SVS-Valkey-Meeting-2026-12-10#2c-cost).
+- **Worst search:** 463 ms (SQ8) and 563 ms (FP32), against 114 ms for HNSW. Compaction blocks the index while it runs; its median is 39-42 ms, and the worst search tracks the one long pass per run. Compaction runs for every compression kind (`NONE`, `FP16`, `SQ8`); the SQ8 conversion at `TRAINING_THRESHOLD` is a separate, one-time pause. Details: [2026-12-10 meeting page](SVS-Valkey-Meeting-2026-12-10#2c-cost).
+  - **Next fix measured:** with the centroid entry point (SVS #525), the longest compaction drops to 52 ms (FP32) and 56 ms (SQ8), and the worst search to 92 ms and 69 ms, below HNSW's 114 ms. On the same builds without #525 they were 326 / 298 ms and 332 / 301 ms. Writes are 1-5% lower with #525 at a fixed search rate. One run per number ([results on #525](https://github.com/intel/ScalableVectorSearch/pull/525#issuecomment-7713393449)).
 - **FP32 memory:** 1.8x HNSW's peak RSS (FP32 only), because SVS keeps its own copy of each vector. SQ8 is about 1.3x (1.26x).
 
 **Data:**
-- **Search and memory:** Cohere 1M x 768-d, COSINE, 20 minutes of overwrites, AWS r8i.4xlarge server. HNSW `M 16`, SVS `GRAPH_MAX_DEGREE 32`, both with construction window 200 and `EF_RUNTIME 50`. Best configuration: exact reverse edges and the concurrent-delete fix (package `2026-12-09-262`), background repairs, 1K-delete trigger; these are pending changes, not yet in #1577. One run per bar. Every kind's search window calibrated to recall@10 0.95. Full method on the [meeting page](SVS-Valkey-Meeting-2026-12-10#deep-dive-best-configuration-and-method).
+- **Search and memory:** Cohere 1M x 768-d, COSINE, 20 minutes of overwrites, AWS r8i.4xlarge server. HNSW `M 16`, SVS `GRAPH_MAX_DEGREE 32`, both with construction window 200 and `EF_RUNTIME 50`. Best configuration: exact reverse edges and the concurrent-delete fix (package `2026-12-09-262`), background repairs, 1K-delete trigger; these are pending changes, not yet in #1577. SQ8 with re-rank at its default of 20 candidates (2026-12-11 run). One run per bar. Every kind's search window calibrated to recall@10 0.95. Full method on the [meeting page](SVS-Valkey-Meeting-2026-12-10#deep-dive-best-configuration-and-method).
 - **Save:** 50K x 128-d with about 5.2K deleted slots, median of 3 runs ([SVS #470 comment](https://github.com/intel/ScalableVectorSearch/pull/470)).
 
 ## Architecture
@@ -66,14 +70,15 @@ flowchart LR
 | DONE | Feature scope; first approval (2026-10-22) | - | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | Non-mutating save, two-stage delete | merged in SVS | SVS [#470](https://github.com/intel/ScalableVectorSearch/pull/470), [#477](https://github.com/intel/ScalableVectorSearch/pull/477), [#487](https://github.com/intel/ScalableVectorSearch/pull/487) |
 | DONE | Sync with main (1.3) and DCO | pushed; the PR is mergeable and DCO passes | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
+| DONE | SQ8 exact re-rank | merged into the PR branch (2026-12-12) | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) |
 | IN PROGRESS | Update the SVS submodule to SVS main | merge into the PR branch | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
-| TO DO | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | use upstream's huge-page helper | fork [#65](https://github.com/eshenayo/valkey-search/issues/65) |
+| IN PROGRESS | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | in review: SVS blocks use upstream's THP allocation ([#1647](https://github.com/valkey-io/valkey-search/pull/1647)) and follow `vector-chunk-huge-pages` | fork [#65](https://github.com/eshenayo/valkey-search/issues/65), [#93](https://github.com/eshenayo/valkey-search/pull/93) |
 | TO DO | Behavior near `maxmemory` | defer maintenance when memory is near the limit | - |
 | TO DO | Maintenance on the existing thread pools (community ask, 2026-12-03) | no per-call threads | fork [#91](https://github.com/eshenayo/valkey-search/issues/91) |
 | TO DO | Code-size cleanup; flaky test on one CPU | dead paths, unused proto, test consolidation | fork [#86](https://github.com/eshenayo/valkey-search/issues/86) |
 | WAITING | Upstream CI and second review | a maintainer approves the CI workflows, then the second review | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
-| BLOCKED | Background repairs (optional, not required to merge) | the concurrent-delete fix | fork [#88](https://github.com/eshenayo/valkey-search/pull/88), SVS [#510](https://github.com/intel/ScalableVectorSearch/issues/510) / [#512](https://github.com/intel/ScalableVectorSearch/pull/512) |
-| FOR REVIEWERS | Compaction pause; FP32 memory | documented; next: exact reverse edges, with optimization work continuing if necessary | [meeting page](SVS-Valkey-Meeting-2026-12-10) |
+| BLOCKED | Background repairs (optional, not required to merge) | the closed-loop fix (the concurrent-delete fix is merged) | fork [#88](https://github.com/eshenayo/valkey-search/pull/88), SVS [#510](https://github.com/intel/ScalableVectorSearch/issues/510) / [#528](https://github.com/intel/ScalableVectorSearch/pull/528) |
+| FOR REVIEWERS | Compaction pause; FP32 memory | documented; next: exact reverse edges and the centroid entry point, which brings the worst search below HNSW's in testing | [meeting page](SVS-Valkey-Meeting-2026-12-10) |
 | FOR REVIEWERS | Mixed-architecture clusters (SVS needs x86_64 or aarch64 Linux on every node) | documented | fork [#58](https://github.com/eshenayo/valkey-search/issues/58) |
 
 ## Path to merge
@@ -86,7 +91,7 @@ flowchart LR
   D --> E["Update PR description"]
   E --> F["Second review"]
   F --> G["Merge"]
-  H["Background repairs<br/>after the concurrent-delete fix"] -.->|"optional"| F
+  H["Background repairs<br/>after the closed-loop fix"] -.->|"optional"| F
   classDef done fill:#0aac23,color:#191919,stroke:none
   classDef progress fill:#fbb315,color:#191919,stroke:none
   classDef todo fill:#f18a59,color:#191919,stroke:none
@@ -101,7 +106,7 @@ flowchart LR
 
 ## Questions for the second review
 
-1. Is the compaction pause acceptable as documented, with exact reverse edges as the path to shorter pauses?
+1. Is the compaction pause acceptable as documented, with exact reverse edges and the centroid entry point (SVS #508, #525) as the path to shorter pauses?
 2. Is FP32's memory (SVS's own copy of each vector) acceptable for a first release, with SQ8 as the lower-memory option?
 3. Mixed-architecture clusters: is documenting "x86_64 or aarch64 Linux on every node" enough for now (fork #58)?
 4. The open questions already in the [PR description](https://github.com/valkey-io/valkey-search/pull/1577): the minimum-version stamp, sharing HNSW's limit configs, and the SQ8 conversion pause.
