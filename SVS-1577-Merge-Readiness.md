@@ -76,7 +76,7 @@ flowchart LR
 |---|---|---|---|
 | DONE | Feature scope; first approval (2026-10-22) | - | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | Non-mutating save, two-stage delete | merged in SVS | SVS [#470](https://github.com/intel/ScalableVectorSearch/pull/470), [#477](https://github.com/intel/ScalableVectorSearch/pull/477), [#487](https://github.com/intel/ScalableVectorSearch/pull/487) |
-| IN PROGRESS | Sync with main and DCO | synced with 1.3 and DCO passes, but main has moved since (2026-12-17) and the PR conflicts again; another sync merge is needed | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
+| DONE | Sync with main and DCO | synced with main again on 2026-12-17 (18 upstream commits); no conflicts and DCO passes. Unit, integration, clang-format and gating clang-tidy checks pass locally | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | SQ8 exact re-rank | merged into the PR branch (2026-12-12) | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) |
 | DONE | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | merged into the PR branch (2026-12-15): SVS blocks use upstream's THP allocation ([#1647](https://github.com/valkey-io/valkey-search/pull/1647)) and follow `disable-thp` and `vector-chunk-huge-pages`; verified on AWS with THP `madvise`, `always` and `never` | fork [#65](https://github.com/eshenayo/valkey-search/issues/65), [#93](https://github.com/eshenayo/valkey-search/pull/93) |
 | IN PROGRESS | Pin the SVS submodule to 26f9bccf | one commit with the fixes #1577 needs, including SVS #518: SVS main since #498 can leave a few concurrently added vectors unreachable, which a valkey-search concurrent-add test catches (20 of 1,600 runs fail on #498's commit, 0 of 1,600 with #518). Known SVS issue at this commit: a C API reproducer (5 live vectors, one-thread pool, compaction only) loses a vector in 29 of 100 rounds, from a #528 change that batches compaction's consolidation (report to SVS pending). In valkey-search, a 5-document overwrite test (17,500 updates, 17 consolidation or compaction passes per run) passes 20 of 20 runs on this commit. The commit has to stay fetchable after the stack is rebased or merged (an SVS tag or branch at it). Then merge into the PR branch; after #1577 merges, move to the SVS release | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
@@ -93,7 +93,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A["Sync with main<br/>and DCO (re-sync)"] --> B["CI green"]
+  A["Sync with main<br/>and DCO"] --> B["CI green"]
   B --> C["Cleanup,<br/>maxmemory, #91"]
   C --> D["Pin the SVS submodule<br/>to 26f9bccf"]
   D --> E["Update PR description"]
@@ -106,7 +106,8 @@ flowchart LR
   classDef todo fill:#f18a59,color:#191919,stroke:none
   classDef wait fill:#c9c9c9,color:#191919,stroke:none
   classDef blocked fill:#dc3c3d,color:#191919,stroke:none
-  class A,D progress
+  class A done
+  class D progress
   class C todo
   class B,E,F,G,R wait
   class H blocked
