@@ -65,6 +65,7 @@ flowchart LR
 ```
 
 - **Contained:** the SVS code lives in `VectorSVS` and the build. Shared code changes only through agreed hooks (vector-type checks, `vector_base` load hooks, `GetMinVersion`). The few other shared-code touches will be listed in the PR description when it is updated for the sync.
+- **Pluggable algorithms:** upstream draft [#1877](https://github.com/valkey-io/valkey-search/pull/1877) proposes a registry for vector algorithms. It isn't needed to merge #1577; SVS would register as an algorithm once #1877 lands.
 - **Deletes and maintenance:** SVS marks a deleted vector and reclaims its slot later. valkey-search consolidates and compacts in the background on the writer pool ([diagram and defaults](SVS-Valkey-Meeting-2026-12-10#2a-approach)).
 
 ## Readiness
@@ -78,7 +79,7 @@ flowchart LR
 | IN PROGRESS | Sync with main and DCO | synced with 1.3 and DCO passes, but main has moved since (2026-12-17) and the PR conflicts again; another sync merge is needed | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | SQ8 exact re-rank | merged into the PR branch (2026-12-12) | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) |
 | DONE | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | merged into the PR branch (2026-12-15): SVS blocks use upstream's THP allocation ([#1647](https://github.com/valkey-io/valkey-search/pull/1647)) and follow `disable-thp` and `vector-chunk-huge-pages`; verified on AWS with THP `madvise`, `always` and `never` | fork [#65](https://github.com/eshenayo/valkey-search/issues/65), [#93](https://github.com/eshenayo/valkey-search/pull/93) |
-| IN PROGRESS | Update the SVS submodule to SVS main | needs SVS #518: SVS main since #498 can leave a few concurrently added vectors unreachable, which a valkey-search concurrent-add test catches; then merge into the PR branch | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
+| IN PROGRESS | Update the SVS submodule to SVS main | needs SVS #518: SVS main since #498 can leave a few concurrently added vectors unreachable, which a valkey-search concurrent-add test catches (20 of 1,600 runs fail on #498's commit, 0 of 1,600 with #518); then merge into the PR branch | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
 | TO DO | Behavior near `maxmemory` | defer maintenance when memory is near the limit | - |
 | TO DO | Maintenance on the existing thread pools (community ask, 2026-12-03) | no per-call threads | fork [#91](https://github.com/eshenayo/valkey-search/issues/91) |
 | TO DO | Code-size cleanup; flaky test on one CPU | dead paths, unused proto, test consolidation | fork [#86](https://github.com/eshenayo/valkey-search/issues/86) |
