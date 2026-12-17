@@ -279,7 +279,7 @@ Every kind ran at its recall@10 = 0.95 search window (FP32 50, SQ8 300, LVQ4X8 5
 - **Matched graphs:** HNSW `M 16` / `EF_CONSTRUCTION 200`, SVS `GRAPH_MAX_DEGREE 32` / `CONSTRUCTION_WINDOW_SIZE 200`; each kind's search window calibrated after the load to recall@10 >= 0.95 (500 queries).
 - **Client:** each searcher runs in its own process. Searches with fewer than 10 results are counted and left out of the latency and throughput figures.
 - **Builds:**
-  - Results in sections 2a and 2b: a prebuilt SVS with exact reverse edges, and valkey-search's background-repair prototype (fork [#88](https://github.com/eshenayo/valkey-search/pull/88)) without an extra lock, with test-only knobs for the trigger and repairs per turn.
+  - Results in sections 2a and 2b: SVS with exact reverse edges, and valkey-search's background-repair prototype (fork [#88](https://github.com/eshenayo/valkey-search/pull/88)) without an extra lock, with test-only knobs for the trigger and repairs per turn.
   - HNSW reference: run in the same harness and calibrated to the same recall.
   - Memory cost of exact reverse edges: SVS main with and without exact reverse edges, both with background consolidation (fork [#77](https://github.com/eshenayo/valkey-search/pull/77)) and a 1K trigger.
   - Deleted-vectors runs (staged deletes on AWS, churn on bare metal): an earlier SVS build with two-stage delete and background consolidation or repairs, plus [valkey-io/valkey-search#1669](https://github.com/valkey-io/valkey-search/pull/1669). LVQ / LeanVec search results varied slightly between identical runs on this CPU (SVS [#504](https://github.com/intel/ScalableVectorSearch/issues/504)).
