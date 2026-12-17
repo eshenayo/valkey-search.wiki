@@ -14,12 +14,13 @@ A one-page summary for reviewers of [valkey-io/valkey-search#1577](https://githu
 | Concurrent-delete fix | SVS [#512](https://github.com/intel/ScalableVectorSearch/pull/512) | Fixes [#510](https://github.com/intel/ScalableVectorSearch/issues/510): concurrent two-stage deletes could leave an index whose searches return too few results | merged |
 | Closed-loop fix | SVS [#528](https://github.com/intel/ScalableVectorSearch/pull/528) | Fixes the remaining case of #510: rarely, only circular connections survived a consolidation, so part of the graph could be cut off from the entry point | in review |
 | Exception safety | SVS [#518](https://github.com/intel/ScalableVectorSearch/pull/518) | Makes SVS index updates exception-safe; its pruning change also fixes vectors added concurrently that searches could never reach ([repro on #518](https://github.com/intel/ScalableVectorSearch/pull/518#issuecomment-7781363262)) | in review |
-| Inline range search | SVS [#507](https://github.com/intel/ScalableVectorSearch/pull/507) | Range search inside the Vamana index classes: a range query stops at the radius instead of fetching a fixed number of neighbors | in review |
+| Inline range search | SVS [#507](https://github.com/intel/ScalableVectorSearch/pull/507) | Range search inside the Vamana index classes: a range query stops at the radius instead of fetching a fixed number of neighbors | merged (2026-12-17) |
 | Centroid entry point | SVS [#525](https://github.com/intel/ScalableVectorSearch/pull/525) | Keeps a running centroid of the live vectors, so replacing a deleted entry point no longer computes a medoid over the whole index under the exclusive lock; builds on exact reverse edges and the closed-loop fix | in review |
 | Background consolidation | fork [#77](https://github.com/eshenayo/valkey-search/pull/77) | valkey-search consolidates and compacts deleted slots in a background pass on the writer threads | merged into the PR branch |
 | SQ8 re-rank | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) | Re-scores each SQ8 KNN's top candidates with exact distances, so SQ8 reaches the same recall at a much smaller search window | merged into the PR branch |
 | SVS submodule update | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) | Moves #1577's SVS submodule from v0.5.0 to SVS main, where non-mutating save and two-stage delete are already merged | in review |
 | Background repairs | fork [#88](https://github.com/eshenayo/valkey-search/pull/88) | Runs each two-stage delete's repair task in the background, so compaction has little left to do | in review; waits on the closed-loop fix |
+| Delete batching | fork [#94](https://github.com/eshenayo/valkey-search/pull/94) | Passes deletes to SVS a batch at a time, sized to the graph, so a burst of deletes (for example a TTL wave) doesn't cause one long compaction | draft; builds on background repairs |
 
 ## What landing #1577 brings
 
@@ -39,7 +40,7 @@ A one-page summary for reviewers of [valkey-io/valkey-search#1577](https://githu
 - **FP32 memory:** 1.8x HNSW's peak RSS (FP32 only), because SVS keeps its own copy of each vector. SQ8 is about 1.3x (1.26x).
 
 **Coming improvement (not needed to merge):**
-- **Range queries (`VECTOR_RANGE`) through inline range search** (SVS #507). Today an `SVS_VAMANA` range query fetches up to `search.max-nonvector-search-results-fetched` nearest neighbors and, when that fetch fills while still inside the radius, scans every vector exactly. With #507, the search stops at the radius instead, which will improve range-query performance. It lands after #1577, once #507 merges and the SVS submodule is updated to include it.
+- **Range queries (`VECTOR_RANGE`) through inline range search** (SVS #507). Today an `SVS_VAMANA` range query fetches up to `search.max-nonvector-search-results-fetched` nearest neighbors and, when that fetch fills while still inside the radius, scans every vector exactly. With #507, the search stops at the radius instead, which will improve range-query performance. #507 is merged in SVS; it lands after #1577, once the SVS submodule is updated to include it.
 
 **Data:**
 - **Search and memory:** Cohere 1M x 768-d, COSINE, 20 minutes of overwrites, AWS r8i.4xlarge server. HNSW `M 16`, SVS `GRAPH_MAX_DEGREE 32`, both with construction window 200 and `EF_RUNTIME 50`. Best configuration: exact reverse edges and the concurrent-delete fix, background repairs, 1K-delete trigger; these are pending changes, not yet in #1577. SQ8 with re-rank at its default of 20 candidates (2026-12-11 run). One run per bar. Every kind's search window calibrated to recall@10 0.95. Full method on the [meeting page](SVS-Valkey-Meeting-2026-12-10#deep-dive-best-configuration-and-method).
@@ -74,7 +75,7 @@ flowchart LR
 |---|---|---|---|
 | DONE | Feature scope; first approval (2026-10-22) | - | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | Non-mutating save, two-stage delete | merged in SVS | SVS [#470](https://github.com/intel/ScalableVectorSearch/pull/470), [#477](https://github.com/intel/ScalableVectorSearch/pull/477), [#487](https://github.com/intel/ScalableVectorSearch/pull/487) |
-| DONE | Sync with main (1.3) and DCO | pushed; the PR is mergeable and DCO passes | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
+| IN PROGRESS | Sync with main and DCO | synced with 1.3 and DCO passes, but main has moved since (2026-12-17) and the PR conflicts again; another sync merge is needed | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | SQ8 exact re-rank | merged into the PR branch (2026-12-12) | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) |
 | DONE | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | merged into the PR branch (2026-12-15): SVS blocks use upstream's THP allocation ([#1647](https://github.com/valkey-io/valkey-search/pull/1647)) and follow `disable-thp` and `vector-chunk-huge-pages`; verified on AWS with THP `madvise`, `always` and `never` | fork [#65](https://github.com/eshenayo/valkey-search/issues/65), [#93](https://github.com/eshenayo/valkey-search/pull/93) |
 | IN PROGRESS | Update the SVS submodule to SVS main | needs SVS #518: SVS main since #498 can leave a few concurrently added vectors unreachable, which a valkey-search concurrent-add test catches; then merge into the PR branch | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
@@ -82,7 +83,8 @@ flowchart LR
 | TO DO | Maintenance on the existing thread pools (community ask, 2026-12-03) | no per-call threads | fork [#91](https://github.com/eshenayo/valkey-search/issues/91) |
 | TO DO | Code-size cleanup; flaky test on one CPU | dead paths, unused proto, test consolidation | fork [#86](https://github.com/eshenayo/valkey-search/issues/86) |
 | WAITING | Upstream CI and second review | a maintainer approves the CI workflows, then the second review | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
-| BLOCKED | Background repairs (optional, not required to merge) | the closed-loop fix (the concurrent-delete fix is merged) | fork [#88](https://github.com/eshenayo/valkey-search/pull/88), SVS [#510](https://github.com/intel/ScalableVectorSearch/issues/510) / [#528](https://github.com/intel/ScalableVectorSearch/pull/528) |
+| BLOCKED | Background repairs and delete batching (optional, not required to merge) | the closed-loop fix (the concurrent-delete fix is merged). Both are rebased and pass the unit, integration and TSAN suites locally; not pushed yet. Found on the way: on a graph of 24 live vectors or fewer, SVS's per-delete repairs followed by a compaction can leave a vector that no search reaches (single-threaded reproducer; report to SVS pending). Workaround: an index under 256 live vectors leaves deletes to compaction. Delete batching brings the longest pass in a TTL wave from 2.0-2.5 s to 108-126 ms (1M x 768-d, AWS) | fork [#88](https://github.com/eshenayo/valkey-search/pull/88), [#94](https://github.com/eshenayo/valkey-search/pull/94), SVS [#510](https://github.com/intel/ScalableVectorSearch/issues/510) / [#528](https://github.com/intel/ScalableVectorSearch/pull/528) |
+| IN PROGRESS | Regression check after the rebase onto main (1.3+) | no regression in compaction, consolidation, BGSAVE fork or copy-on-write (AWS, 1M x 768-d). SAVE is 5-9% slower on the new base, and HNSW slows by the same amount on the same hosts, so the cause is in the upstream merge, not SVS. Open: a local SQ8 churn slowdown with THP `madvise` (not seen on AWS with THP `never`); testing with `vector-chunk-huge-pages no` | - |
 | FOR REVIEWERS | Compaction pause; FP32 memory | documented; next: exact reverse edges and the centroid entry point, which brings the worst search below HNSW's in testing | [meeting page](SVS-Valkey-Meeting-2026-12-10) |
 | FOR REVIEWERS | Mixed-architecture clusters (SVS needs x86_64 or aarch64 Linux on every node) | documented | fork [#58](https://github.com/eshenayo/valkey-search/issues/58) |
 
@@ -90,7 +92,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A["Sync with main<br/>and DCO (done)"] --> B["CI green"]
+  A["Sync with main<br/>and DCO (re-sync)"] --> B["CI green"]
   B --> C["Cleanup,<br/>maxmemory, #91"]
   C --> D["Update the SVS submodule<br/>to SVS main"]
   D --> E["Update PR description"]
@@ -102,8 +104,7 @@ flowchart LR
   classDef todo fill:#f18a59,color:#191919,stroke:none
   classDef wait fill:#c9c9c9,color:#191919,stroke:none
   classDef blocked fill:#dc3c3d,color:#191919,stroke:none
-  class A done
-  class D progress
+  class A,D progress
   class C todo
   class B,E,F,G wait
   class H blocked
