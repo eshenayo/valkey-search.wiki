@@ -18,7 +18,7 @@ A one-page summary for reviewers of [valkey-io/valkey-search#1577](https://githu
 | Centroid entry point | SVS [#525](https://github.com/intel/ScalableVectorSearch/pull/525) | Keeps a running centroid of the live vectors, so replacing a deleted entry point no longer computes a medoid over the whole index under the exclusive lock; builds on exact reverse edges and the closed-loop fix | in review |
 | Background consolidation | fork [#77](https://github.com/eshenayo/valkey-search/pull/77) | valkey-search consolidates and compacts deleted slots in a background pass on the writer threads | merged into the PR branch |
 | SQ8 re-rank | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) | Re-scores each SQ8 KNN's top candidates with exact distances, so SQ8 reaches the same recall at a much smaller search window | merged into the PR branch |
-| SVS submodule update | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) | Moves #1577's SVS submodule from v0.5.0 to SVS main, where non-mutating save and two-stage delete are already merged | in review |
+| SVS submodule update | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) | Moves #1577's SVS submodule from v0.5.0 to SVS commit [26f9bccf](https://github.com/intel/ScalableVectorSearch/commit/26f9bccf03), the head of #518 at the top of the compaction stack (#528, #508, #525, #518). It has non-mutating save, two-stage delete, the compaction fixes and #518. SVS main is frozen for its 0.6 release, so the stack doesn't merge there before #1577. After #1577 merges, a small follow-up PR moves the submodule to the SVS release that contains them | in review |
 | Background repairs | fork [#88](https://github.com/eshenayo/valkey-search/pull/88) | Runs each two-stage delete's repair task in the background, so compaction has little left to do | in review; waits on the closed-loop fix |
 | Delete batching | fork [#94](https://github.com/eshenayo/valkey-search/pull/94) | Passes deletes to SVS a batch at a time, sized to the graph, so a burst of deletes (for example a TTL wave) doesn't cause one long compaction | draft; builds on background repairs |
 
@@ -79,7 +79,7 @@ flowchart LR
 | IN PROGRESS | Sync with main and DCO | synced with 1.3 and DCO passes, but main has moved since (2026-12-17) and the PR conflicts again; another sync merge is needed | [#1577](https://github.com/valkey-io/valkey-search/pull/1577) |
 | DONE | SQ8 exact re-rank | merged into the PR branch (2026-12-12) | fork [#92](https://github.com/eshenayo/valkey-search/pull/92) |
 | DONE | Huge-page allocator assumes 2 MiB pages (reviewer-flagged) | merged into the PR branch (2026-12-15): SVS blocks use upstream's THP allocation ([#1647](https://github.com/valkey-io/valkey-search/pull/1647)) and follow `disable-thp` and `vector-chunk-huge-pages`; verified on AWS with THP `madvise`, `always` and `never` | fork [#65](https://github.com/eshenayo/valkey-search/issues/65), [#93](https://github.com/eshenayo/valkey-search/pull/93) |
-| IN PROGRESS | Update the SVS submodule to SVS main | needs SVS #518: SVS main since #498 can leave a few concurrently added vectors unreachable, which a valkey-search concurrent-add test catches (20 of 1,600 runs fail on #498's commit, 0 of 1,600 with #518); then merge into the PR branch | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
+| IN PROGRESS | Pin the SVS submodule to 26f9bccf | one commit with the fixes #1577 needs, including SVS #518: SVS main since #498 can leave a few concurrently added vectors unreachable, which a valkey-search concurrent-add test catches (20 of 1,600 runs fail on #498's commit, 0 of 1,600 with #518). Known SVS issue at this commit: a C API reproducer (5 live vectors, one-thread pool, compaction only) loses a vector in 29 of 100 rounds, from a #528 change that batches compaction's consolidation (report to SVS pending). In valkey-search, a 5-document overwrite test (17,500 updates, 17 consolidation or compaction passes per run) passes 20 of 20 runs on this commit. The commit has to stay fetchable after the stack is rebased or merged (an SVS tag or branch at it). Then merge into the PR branch; after #1577 merges, move to the SVS release | fork [#83](https://github.com/eshenayo/valkey-search/pull/83) |
 | TO DO | Behavior near `maxmemory` | defer maintenance when memory is near the limit | - |
 | TO DO | Maintenance on the existing thread pools (community ask, 2026-12-03) | no per-call threads | fork [#91](https://github.com/eshenayo/valkey-search/issues/91) |
 | TO DO | Code-size cleanup; flaky test on one CPU | dead paths, unused proto, test consolidation | fork [#86](https://github.com/eshenayo/valkey-search/issues/86) |
@@ -95,10 +95,11 @@ flowchart LR
 flowchart LR
   A["Sync with main<br/>and DCO (re-sync)"] --> B["CI green"]
   B --> C["Cleanup,<br/>maxmemory, #91"]
-  C --> D["Update the SVS submodule<br/>to SVS main"]
+  C --> D["Pin the SVS submodule<br/>to 26f9bccf"]
   D --> E["Update PR description"]
   E --> F["Second review"]
   F --> G["Merge"]
+  G --> R["Follow-up PR: move the pin<br/>to the SVS release"]
   H["Background repairs<br/>after the closed-loop fix"] -.->|"optional"| F
   classDef done fill:#0aac23,color:#191919,stroke:none
   classDef progress fill:#fbb315,color:#191919,stroke:none
@@ -107,7 +108,7 @@ flowchart LR
   classDef blocked fill:#dc3c3d,color:#191919,stroke:none
   class A,D progress
   class C todo
-  class B,E,F,G wait
+  class B,E,F,G,R wait
   class H blocked
 ```
 
